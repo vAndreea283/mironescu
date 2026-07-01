@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<title>Simulator Pipeline RISC — 5 Stagii</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0e11;
+  --panel:#11161a;
+  --panel2:#161c21;
+  --line:#232c32;
+  --line-soft:#1a2126;
+  --text:#d9e3e6;
+  --text-dim:#7c8c93;
+  --text-faint:#4c5a60;
+
+  --c-if:#5ec9e8;
+  --c-id:#b89af0;
+  --c-ex:#f5b25e;
+  --c-mem:#5fe0b0;
+  --c-wb:#f08fb0;
+
+  --stall:#ff5d5d;
+  --fwd:#a3ff5e;
+  --flush:#ff8a3d;
+
+  --radius:3px;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'IBM Plex Sans',sans-serif;
+  font-size:14px;
+  line-height:1.5;
+}
+::selection{background:var(--c-ex);color:#0a0e11;}
+.mono{font-family:'IBM Plex Mono',monospace;}
+
+a{color:var(--c-if);}
+
+/* ============ LAYOUT ============ */
+.app{max-width:1400px;margin:0 auto;padding:20px 24px 60px;}
+
+header.top{
+  display:flex;align-items:baseline;justify-content:space-between;
+  border-bottom:1px solid var(--line);
+  padding-bottom:14px;margin-bottom:18px;flex-wrap:wrap;gap:10px;
+}
+header.top h1{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:18px;font-weight:700;letter-spacing:0.5px;margin:0;
+  color:var(--text);
+}
+header.top h1 span{color:var(--text-faint);font-weight:400;}
+.subtitle{color:var(--text-dim);font-size:12.5px;margin-top:3px;}
+
+.cycle-badge{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:13px;color:var(--text-dim);
+  border:1px solid var(--line);border-radius:var(--radius);
+  padding:6px 12px;display:flex;gap:18px;align-items:center;
+}
+.cycle-badge b{color:var(--c-ex);font-size:18px;}
+.cycle-badge .pc{color:var(--c-if);}
+.cycle-badge .status-running{color:var(--fwd);}
+.cycle-badge .status-done{color:var(--text-faint);}
+
+/* ============ PANELS ============ */
+.panel{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:16px;
+}
+.panel + .panel{margin-top:16px;}
+.panel h2{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:11px;text-transform:uppercase;letter-spacing:1.2px;
+  color:var(--text-dim);margin:0 0 12px;
+  display:flex;align-items:center;justify-content:space-between;
+}
+.panel h2 small{color:var(--text-faint);font-weight:400;text-transform:none;letter-spacing:0;}
+
+.grid-top{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start;}
+.grid-bottom{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:16px;margin-top:16px;align-items:start;}
+@media(max-width:1050px){.grid-top{grid-template-columns:1fr;} .grid-bottom{grid-template-columns:1fr;}}
+
+/* ============ BUTTONS / INPUTS ============ */
+button{
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;
+  background:var(--panel2);color:var(--text);
+  border:1px solid var(--line);border-radius:var(--radius);
+  padding:8px 13px;cursor:pointer;transition:.12s;
+}
+button:hover:not(:disabled){border-color:var(--text-dim);background:#1c242a;}
+button:disabled{opacity:.35;cursor:not-allowed;}
+button.primary{background:var(--c-ex);color:#1a1306;border-color:var(--c-ex);font-weight:600;}
+button.primary:hover:not(:disabled){background:#ffc578;}
+button.danger{border-color:var(--stall);color:var(--stall);}
+button.danger:hover:not(:disabled){background:rgba(255,93,93,.1);}
+button.ghost{background:transparent;}
+button.small{padding:4px 8px;font-size:11px;}
+
+input,select{
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;
+  background:#0d1216;color:var(--text);
+  border:1px solid var(--line);border-radius:var(--radius);
+  padding:7px 9px;width:100%;
+}
+input:focus,select:focus{outline:none;border-color:var(--c-if);}
+label{font-size:11px;color:var(--text-dim);display:block;margin-bottom:4px;}
+
+.row{display:flex;gap:8px;}
+.row > *{flex:1;}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+
+/* ============ PROGRAM EDITOR ============ */
+.field{margin-bottom:10px;}
+.examples{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;}
+.prog-list{border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;margin-bottom:10px;max-height:230px;overflow-y:auto;}
+.prog-row{
+  display:flex;align-items:center;gap:8px;padding:6px 10px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;
+  border-bottom:1px solid var(--line-soft);
+}
+.prog-row:last-child{border-bottom:none;}
+.prog-row .addr{color:var(--text-faint);width:48px;flex-shrink:0;}
+.prog-row .txt{flex:1;color:var(--text);}
+.prog-row .del{cursor:pointer;color:var(--text-faint);flex-shrink:0;}
+.prog-row .del:hover{color:var(--stall);}
+.prog-row.active-pc{background:rgba(94,201,232,.08);}
+.prog-row .stage-tag{
+  font-size:9px;padding:2px 5px;border-radius:2px;flex-shrink:0;font-weight:700;
+}
+.empty-hint{color:var(--text-faint);font-size:12px;padding:14px;text-align:center;}
+
+/* ============ PIPELINE DIAGRAM ============ */
+.pipeline-wrap{overflow-x:auto;padding-bottom:6px;}
+.pipeline{
+  display:flex;align-items:stretch;gap:0;min-width:920px;
+}
+.stage-box, .latch-box{
+  display:flex;flex-direction:column;justify-content:center;
+  border-radius:var(--radius);position:relative;
+}
+.stage-box{
+  width:130px;flex-shrink:0;
+  border:1.5px solid var(--stage-color);
+  background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+  padding:10px 8px;text-align:center;
+}
+.stage-box .name{font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:15px;color:var(--stage-color);}
+.stage-box .full{font-size:9.5px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px;margin-top:1px;}
+.stage-box .badge{
+  position:absolute;top:-9px;left:50%;transform:translateX(-50%);
+  font-size:9px;font-weight:700;padding:2px 7px;border-radius:8px;
+  white-space:nowrap;letter-spacing:0.5px;
+}
+.badge.stall{background:var(--stall);color:#1a0606;}
+.badge.flush{background:var(--flush);color:#1a0e02;}
+.fwd-tag{font-size:9px;color:var(--fwd);margin-top:4px;font-family:'IBM Plex Mono',monospace;}
+
+.latch-box{
+  width:108px;flex-shrink:0;margin:0 -1px;
+  border:1px dashed var(--line);background:var(--panel2);
+  padding:8px 6px;text-align:center;
+}
+.latch-box .label{font-size:9px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px;}
+.latch-box .content{
+  font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--text);
+  margin-top:5px;min-height:16px;word-break:break-word;
+}
+.latch-box .content.empty{color:var(--text-faint);}
+.latch-box .encoding{
+  font-family:'IBM Plex Mono',monospace;font-size:8px;color:var(--text-faint);
+  margin-top:5px;word-break:break-all;line-height:1.4;
+}
+
+.arrow{
+  flex:0 0 18px;display:flex;align-items:center;justify-content:center;
+  color:var(--text-faint);font-size:14px;
+}
+
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-size:11px;color:var(--text-dim);}
+.legend span{display:inline-flex;align-items:center;gap:5px;}
+.legend i{width:9px;height:9px;border-radius:2px;display:inline-block;}
+
+/* ============ REGISTERS ============ */
+.reg-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}
+.reg-cell{
+  border:1px solid var(--line-soft);border-radius:var(--radius);
+  padding:6px 8px;font-family:'IBM Plex Mono',monospace;
+  position:relative;
+}
+.reg-cell .rname{font-size:10px;color:var(--text-faint);}
+.reg-cell .rval{font-size:14px;font-weight:600;color:var(--text);}
+.reg-cell.busy{border-color:var(--stall);background:rgba(255,93,93,.06);}
+.reg-cell .hz-dot{
+  position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:50%;
+  background:var(--stall);display:none;
+}
+.reg-cell.busy .hz-dot{display:block;}
+
+/* ============ MEMORY ============ */
+.mem-table{width:100%;border-collapse:collapse;font-family:'IBM Plex Mono',monospace;font-size:12px;}
+.mem-table th{text-align:left;color:var(--text-faint);font-weight:500;font-size:10px;text-transform:uppercase;padding:4px 6px;border-bottom:1px solid var(--line);}
+.mem-table td{padding:4px 6px;border-bottom:1px solid var(--line-soft);}
+.mem-table tr.touched td{color:var(--c-mem);}
+.mem-edit-row{display:flex;gap:6px;margin-bottom:8px;}
+.mem-edit-row input{width:70px;flex:none;}
+.mem-list{max-height:170px;overflow-y:auto;}
+
+/* ============ LOG ============ */
+.log{
+  max-height:320px;overflow-y:auto;
+  font-family:'IBM Plex Mono',monospace;font-size:11.5px;
+}
+.log-cycle{
+  border-left:2px solid var(--line);padding:4px 0 4px 10px;margin-bottom:4px;
+}
+.log-cycle .num{color:var(--text-faint);}
+.log-cycle.has-stall{border-left-color:var(--stall);}
+.log-cycle.has-flush{border-left-color:var(--flush);}
+.log-cycle div.ev{color:var(--text-dim);}
+.log-cycle div.ev.stall{color:var(--stall);}
+.log-cycle div.ev.flush{color:var(--flush);}
+
+.help{
+  font-size:12px;color:var(--text-dim);line-height:1.7;
+}
+.help b{color:var(--text);}
+.help code{background:var(--panel2);padding:1px 5px;border-radius:2px;color:var(--c-ex);}
+
+.toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  background:var(--stall);color:#1a0606;padding:10px 18px;border-radius:var(--radius);
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;font-weight:600;
+  box-shadow:0 4px 18px rgba(0,0,0,.4);z-index:50;display:none;
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div>
+      <h1>PIPELINE<span>::</span>RISC <span style="color:var(--c-ex)">5-STAGE</span></h1>
+      <div class="subtitle">IF → ID → EX → MEM → WB &nbsp;·&nbsp; detecție hazard pe biți de registru &nbsp;·&nbsp; forwarding</div>
+    </div>
+    <div class="cycle-badge mono">
+      <span>TACT <b id="cycleNum">0</b></span>
+      <span>PC <span class="pc" id="pcVal">—</span></span>
+      <span id="statusText" class="status-running">PREGĂTIT</span>
+    </div>
+  </header>
+
+  <div class="grid-top">
+    <div class="panel">
+      <h2>Program <small id="lockHint"></small></h2>
+
+      <div class="examples">
+        <button class="small" onclick="loadExample('alu')">Exemplu ALU</button>
+        <button class="small" onclick="loadExample('hazard')">Exemplu hazard LOAD</button>
+        <button class="small" onclick="loadExample('jmp')">Exemplu JMP</button>
+        <button class="small ghost" onclick="loadExample('clear')">Golește</button>
+      </div>
+
+      <div id="progList" class="prog-list"><div class="empty-hint">Nicio instrucțiune încărcată</div></div>
+
+      <div class="field row">
+        <div>
+          <label>Adresă (hex)</label>
+          <input id="newAddr" placeholder="100" maxlength="6">
+        </div>
+        <div style="flex:2">
+          <label>Instrucțiune</label>
+          <input id="newInstr" placeholder="ADD R9,R8,R7">
+        </div>
+      </div>
+      <button class="small" onclick="addInstrRow()">+ Adaugă instrucțiune</button>
+
+      <div class="field" style="margin-top:14px;">
+        <label>PC inițial (hex)</label>
+        <input id="startPc" placeholder="100">
+      </div>
+
+      <h2 style="margin-top:16px;">Memorie date — valori inițiale</h2>
+      <div class="mem-edit-row">
+        <input id="memAddr" placeholder="adr hex">
+        <input id="memVal" placeholder="valoare">
+        <button class="small" onclick="addMemInit()">+</button>
+      </div>
+      <div id="memInitList" class="mono" style="font-size:11.5px;color:var(--text-dim);"></div>
+
+      <h2 style="margin-top:16px;">Registre — valori inițiale</h2>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="initRegIdx" placeholder="R nr (ex 8)">
+        <input id="initRegVal" placeholder="valoare">
+        <button class="small" onclick="addRegInit()">+</button>
+      </div>
+      <div id="regInitList" class="mono" style="font-size:11.5px;color:var(--text-dim);"></div>
+
+      <div class="btn-row">
+        <button class="primary" id="btnStart" onclick="startSim()">▶ Pornește simularea</button>
+        <button class="danger" onclick="resetSim()">↺ Reset</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Diagramă pipeline <small>registrele dintre stagii sunt cele transferate la fiecare tact</small></h2>
+      <div class="pipeline-wrap">
+        <div class="pipeline" id="pipelineDiagram"></div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--c-if)"></i> IF — Fetch</span>
+        <span><i style="background:var(--c-id)"></i> ID — Decode</span>
+        <span><i style="background:var(--c-ex)"></i> EX — Execute</span>
+        <span><i style="background:var(--c-mem)"></i> MEM — Memory</span>
+        <span><i style="background:var(--c-wb)"></i> WB — Write Back</span>
+        <span><i style="background:var(--stall)"></i> Stall (hazard)</span>
+        <span><i style="background:var(--fwd)"></i> Forwarding activ</span>
+        <span><i style="background:var(--flush)"></i> Flush (salt)</span>
+      </div>
+
+      <div class="btn-row" style="margin-top:16px;">
+        <button class="primary" id="btnNext" onclick="nextTact()" disabled>⏭ Next tact</button>
+        <button id="btnAuto" onclick="toggleAuto()" disabled>▶▶ Auto-run</button>
+        <span style="flex:1"></span>
+        <span class="mono" style="color:var(--text-faint);font-size:11.5px;align-self:center;" id="drainedMsg"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-bottom">
+    <div class="panel">
+      <h2>Bancul de registre <small>bulina = bit de hazard (busy)</small></h2>
+      <div class="reg-grid" id="regGrid"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Memoria de date <small>verde = scrisă/citită în simulare</small></h2>
+      <div class="mem-list">
+        <table class="mem-table">
+          <thead><tr><th>Adresă</th><th>Valoare</th></tr></thead>
+          <tbody id="memTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Jurnal execuție <small>eveniment pe fiecare tact</small></h2>
+      <div class="log" id="logPanel"><div class="empty-hint">Pornește simularea pentru a vedea jurnalul</div></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:16px;">
+    <h2>Ce arată acest simulator <small>scurtă explicație pentru prezentare</small></h2>
+    <div class="help">
+      <b>Format instrucțiune</b> (stil RISC pe 32 biți): tip R pentru ALU (<code>opcode·rs·rt·rd·shamt·funct</code>), tip I pentru LOAD/STORE (<code>opcode·rs·rt·immediate</code>), tip J pentru JMP (<code>opcode·address</code>). Encodarea pe biți e afișată sub fiecare instrucțiune din registrele de pipeline.<br>
+      <b>Hazard de date</b>: fiecare registru are un <i>bit de hazard</i> (busy) setat din momentul în care o instrucțiune care îl scrie ajunge în decodare, până când rezultatul e scris efectiv (WB). O instrucțiune care vrea să citească un registru "busy" semnalează hazard.<br>
+      <b>Forwarding</b>: dacă valoarea cerută există deja calculată în registrul EX/MEM sau MEM/WB, e trimisă direct către stagiul EX al instrucțiunii curente — fără stall. Singurul caz în care forwarding-ul <i>nu</i> ajunge la timp e atunci când producătorul e o instrucțiune <code>LW</code> aflată chiar în registrul ID/EX (rezultatul ei nu există decât după MEM) — atunci se introduce <b>1 stall (bulă)</b>.<br>
+      <b>JMP</b>: rezolvat în stagiul ID; instrucțiunea adusă greșit imediat după salt e anulată (flush) și PC e redirecționat.
+    </div>
+  </div>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const OPCODES = { ALU:'000000', LW:'100011', SW:'101011', JMP:'000010' };
+const FUNCT = { ADD:'100000', SUB:'100010', AND:'100100', OR:'100101' };
+
+function bin(num, bits){
+  let n = num < 0 ? (1<<bits)+num : num;
+  return n.toString(2).padStart(bits,'0').slice(-bits);
+}
+
+function parseInstruction(text){
+  const clean = text.trim().toUpperCase();
+  let m;
+  if (m = clean.match(/^(ADD|SUB|AND|OR)\s+R(\d+)\s*,\s*R(\d+)\s*,\s*R(\d+)$/)){
+    const [,op,rd,rs,rt] = m;
+    return {type:'ALU',op,mnemonic:clean,rd:+rd,rs:+rs,rt:+rt,writesReg:true,destReg:+rd,readsRs:true,readsRt:true};
+  }
+  if (m = clean.match(/^LW\s+R(\d+)\s*,\s*(-?\d+)\s*\(\s*R(\d+)\s*\)$/)){
+    const [,rt,imm,rs] = m;
+    return {type:'LOAD',op:'LW',mnemonic:clean,rt:+rt,rs:+rs,imm:+imm,writesReg:true,destReg:+rt,readsRs:true,readsRt:false};
+  }
+  if (m = clean.match(/^SW\s+R(\d+)\s*,\s*(-?\d+)\s*\(\s*R(\d+)\s*\)$/)){
+    const [,rt,imm,rs] = m;
+    return {type:'STORE',op:'SW',mnemonic:clean,rt:+rt,rs:+rs,imm:+imm,writesReg:false,destReg:null,readsRs:true,readsRt:true};
+  }
+  if (m = clean.match(/^JMP\s+(\d+)H?$/)){
+    const isHex = clean.endsWith('H');
+    const addr = parseInt(m[1], isHex?16:10);
+    return {type:'JMP',op:'JMP',mnemonic:clean,target:addr,writesReg:false,destReg:null,readsRs:false,readsRt:false};
+  }
+  throw new Error('Instructiune necunoscuta: "'+text+'". Foloseste ADD/SUB/AND/OR Rd,Rs,Rt | LW/SW Rt,imm(Rs) | JMP adresaH');
+}
+
+function encodeInstruction(inst){
+  if (inst.type==='ALU') return [OPCODES.ALU,bin(inst.rs,5),bin(inst.rt,5),bin(inst.rd,5),bin(0,5),FUNCT[inst.op]].join(' ');
+  if (inst.type==='LOAD') return [OPCODES.LW,bin(inst.rs,5),bin(inst.rt,5),bin(inst.imm,16)].join(' ');
+  if (inst.type==='STORE') return [OPCODES.SW,bin(inst.rs,5),bin(inst.rt,5),bin(inst.imm,16)].join(' ');
+  if (inst.type==='JMP') return [OPCODES.JMP,bin(inst.target,26)].join(' ');
+  return '';
+}
+
+let UID = 1;
+
+// ============================================================
+// CONCEPT 1: PIPELINE DE INSTRUCȚIUNI PE 5 STADII (IF-ID-EX-MEM-WB)
+// Ce înseamnă:
+// O instrucțiune este împărțită în 5 faze (Fetch, Decode, Execute, Memory, Write Back),
+// iar mai multe instrucțiuni pot fi în lucru simultan, în stadii diferite.
+//
+// Cum este implementat:
+// - Registrele de pipeline sunt IF_ID, ID_EX, EX_MEM, MEM_WB.
+// - La fiecare tick(), instrucțiunile avansează între aceste registre.
+// - Logica stadiilor este executată în ordine: WB -> MEM -> EX -> ID -> IF.
+// ============================================================
+class CPU{
+  constructor(numRegs=16){this.numRegs=numRegs;this.reset();}
+  reset(){
+    this.regs=new Array(this.numRegs).fill(0);
+    this.busy=new Array(this.numRegs).fill(false);
+    this.program={}; this.dataMem={}; this.touched=new Set();
+    this.pc=null; this.cycle=0;
+    this.IF_ID=null; this.ID_EX=null; this.EX_MEM=null; this.MEM_WB=null;
+    this.lastStall=false; this.lastFlush=false; this.lastForwards=[];
+    this.log=[];
+  }
+  loadProgram(addr,text){
+    const d=parseInstruction(text); d.address=addr; d.encoding=encodeInstruction(d);
+    this.program[addr]=d;
+  }
+  setDataMem(addr,val){this.dataMem[addr]=val;}
+  setReg(i,v){this.regs[i]=v;}
+  start(pc){this.pc=pc;}
+  isDrained(){
+    return this.pc!==null && this.IF_ID===null && this.ID_EX===null &&
+           this.EX_MEM===null && this.MEM_WB===null && !this.program[this.pc];
+  }
+  tick(){
+    if(this.pc===null) throw new Error('CPU neinitializat');
+    this.lastStall=false; this.lastFlush=false; this.lastForwards=[];
+    const events=[];
+
+    if(this.MEM_WB){
+      const inst=this.MEM_WB;
+      if(inst.writesReg){ this.regs[inst.destReg]=inst.result; this.busy[inst.destReg]=false; }
+      events.push({t:'wb',msg:`WB:  ${inst.mnemonic}`});
+    }
+
+    let next_MEM_WB=null;
+    if(this.EX_MEM){
+      const inst=this.EX_MEM;
+      if(inst.type==='LOAD'){ inst.result = this.dataMem[inst.aluResult] ?? 0; this.touched.add(inst.aluResult); }
+      else if(inst.type==='STORE'){ this.dataMem[inst.aluResult]=inst.storeValue; this.touched.add(inst.aluResult); inst.result=null; }
+      else inst.result=inst.aluResult;
+      next_MEM_WB=inst;
+      events.push({t:'mem',msg:`MEM: ${inst.mnemonic}`});
+    }
+
+    // ============================================================
+    // CONCEPT 3: FORWARDING + FLUSH PE JUMP (CONTROL HAZARD)
+    // Ce înseamnă:
+    // - Forwarding: rezultatul este trimis direct din EX/MEM sau MEM/WB către EX,
+    //   fără a aștepta scrierea în registru (reduce stall-uri RAW).
+    // - Flush la jump: când apare un salt, instrucțiunea adusă greșit este anulată,
+    //   iar PC este redirecționat la adresa corectă.
+    //
+    // Cum este implementat:
+    // - În EX: val1/val2 sunt înlocuite cu rezultate din EX_MEM sau MEM_WB.
+    // - La JMP rezolvat în ID: next_IF_ID = null și next_pc = target (flush).
+    // ============================================================
+    let next_EX_MEM=null;
+    if(this.ID_EX){
+      const inst=this.ID_EX;
+      let val1=inst.val1, val2=inst.val2;
+      if(this.EX_MEM && this.EX_MEM.writesReg && this.EX_MEM.type!=='LOAD'){
+        if(inst.readsRs && inst.rs===this.EX_MEM.destReg){ val1=this.EX_MEM.aluResult; this.lastForwards.push({from:'EX/MEM',toReg:inst.rs,into:inst.mnemonic}); }
+        if(inst.readsRt && inst.rt===this.EX_MEM.destReg){ val2=this.EX_MEM.aluResult; this.lastForwards.push({from:'EX/MEM',toReg:inst.rt,into:inst.mnemonic}); }
+      }
+      if(this.MEM_WB && this.MEM_WB.writesReg){
+        const coveredRs=this.lastForwards.some(f=>f.toReg===inst.rs && f.into===inst.mnemonic);
+        const coveredRt=this.lastForwards.some(f=>f.toReg===inst.rt && f.into===inst.mnemonic);
+        if(inst.readsRs && inst.rs===this.MEM_WB.destReg && !coveredRs){ val1=this.MEM_WB.result; this.lastForwards.push({from:'MEM/WB',toReg:inst.rs,into:inst.mnemonic}); }
+        if(inst.readsRt && inst.rt===this.MEM_WB.destReg && !coveredRt){ val2=this.MEM_WB.result; this.lastForwards.push({from:'MEM/WB',toReg:inst.rt,into:inst.mnemonic}); }
+      }
+      let aluResult=0;
+      if(inst.type==='ALU'){
+        if(inst.op==='ADD') aluResult=val1+val2;
+        else if(inst.op==='SUB') aluResult=val1-val2;
+        else if(inst.op==='AND') aluResult=val1 & val2;
+        else if(inst.op==='OR') aluResult=val1 | val2;
+      } else if(inst.type==='LOAD' || inst.type==='STORE'){
+        aluResult = val1 + inst.imm;
+        if(inst.type==='STORE') inst.storeValue = val2;
+      }
+      inst.aluResult=aluResult;
+      next_EX_MEM=inst;
+      events.push({t:'ex',msg:`EX:  ${inst.mnemonic}`});
+    }
+
+    // ============================================================
+    // CONCEPT 2: HAZARD DE DATE (RAW) + STALL (LOAD-USE)
+    // Ce înseamnă:
+    // Dacă o instrucțiune are nevoie de un registru pe care instrucțiunea anterioară
+    // de tip LOAD încă nu l-a produs, apare hazard RAW (read-after-write).
+    //
+    // Cum este implementat:
+    // - În ID se verifică dependența față de instrucțiunea din ID/EX.
+    // - Dacă producătorul este LOAD și există dependență pe rs/rt, se introduce stall:
+    //   instrucțiunea rămâne în IF/ID, iar în ID/EX se introduce bulă.
+    // ============================================================
+    let next_ID_EX=null, stall=false;
+    if(this.IF_ID){
+      const inst=this.IF_ID;
+      if(inst.type==='JMP'){
+        inst.resolvedTarget=inst.target;
+        next_ID_EX=inst;
+        events.push({t:'id',msg:`ID:  ${inst.mnemonic} (salt rezolvat)`});
+      } else {
+        const producer=this.ID_EX;
+        const rsHaz = inst.readsRs && producer && producer.writesReg && producer.destReg===inst.rs && producer.type==='LOAD';
+        const rtHaz = inst.readsRt && producer && producer.writesReg && producer.destReg===inst.rt && producer.type==='LOAD';
+        if(rsHaz || rtHaz){
+          stall=true; this.lastStall=true; next_ID_EX=null;
+          events.push({t:'stall',msg:`STALL: ${inst.mnemonic} așteaptă după LOAD`});
+        } else {
+          inst.val1=this.regs[inst.rs] ?? 0;
+          inst.val2=this.regs[inst.rt] ?? 0;
+          if(inst.writesReg) this.busy[inst.destReg]=true;
+          next_ID_EX=inst;
+          events.push({t:'id',msg:`ID:  ${inst.mnemonic}`});
+        }
+      }
+    }
+
+    let next_IF_ID=null, next_pc=this.pc, flush=false;
+    if(stall){
+      next_IF_ID=this.IF_ID; next_pc=this.pc;
+    } else {
+      const def=this.program[this.pc];
+      if(def){
+        const inst={...def, uid:UID++};
+        next_IF_ID=inst; next_pc=this.pc+4;
+        events.push({t:'if',msg:`IF:  ${inst.mnemonic} @ ${this.pc.toString(16)}h`});
+      } else next_IF_ID=null;
+
+      if(this.IF_ID && this.IF_ID.type==='JMP'){
+        flush=true; this.lastFlush=true; next_IF_ID=null; next_pc=this.IF_ID.resolvedTarget;
+        events.push({t:'flush',msg:`FLUSH: salt către ${next_pc.toString(16)}h`});
+      }
+    }
+
+    this.MEM_WB=next_MEM_WB; this.EX_MEM=next_EX_MEM; this.ID_EX=next_ID_EX; this.IF_ID=next_IF_ID; this.pc=next_pc;
+    this.cycle++;
+    this.log.push({cycle:this.cycle, events, stall:this.lastStall, flush:this.lastFlush});
+    return events;
+  }
+}
+
+let cpu = new CPU(16);
+let programRows = [];
+let memInitRows = [];
+let regInitRows = [];
+let started = false;
+let autoTimer = null;
+
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.style.display='block';
+  clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 3200);
+}
+
+function hex(n){ return n.toString(16); }
+function parseAddr(s){
+  s=s.trim().toLowerCase().replace(/h$/,'');
+  const n=parseInt(s,16);
+  return isNaN(n)?null:n;
+}
+
+function renderProgList(){
+  const el=document.getElementById('progList');
+  if(programRows.length===0){ el.innerHTML='<div class="empty-hint">Nicio instrucțiune încărcată</div>'; return; }
+  const sorted=[...programRows].sort((a,b)=>a.addr-b.addr);
+  el.innerHTML = sorted.map(r=>{
+    const isPc = started && cpu.pc===r.addr && !cpu.isDrained();
+    let stageHtml = '';
+    [['IF/ID',cpu.IF_ID,'var(--c-if)'],['ID/EX',cpu.ID_EX,'var(--c-id)'],['EX/MEM',cpu.EX_MEM,'var(--c-ex)'],['MEM/WB',cpu.MEM_WB,'var(--c-mem)']].forEach(([name,latch,color])=>{
+      if(latch && latch.address===r.addr){
+        stageHtml += `<span class="stage-tag" style="background:${color};color:#0a0e11">${name}</span>`;
+      }
+    });
+    return `<div class="prog-row ${isPc?'active-pc':''}">
+      <span class="addr">${hex(r.addr)}h</span>
+      <span class="txt">${r.text}</span>
+      ${stageHtml}
+      ${!started?`<span class="del" onclick="delInstrRow(${r.addr})">✕</span>`:''}
+    </div>`;
+  }).join('');
+}
+
+function addInstrRow(){
+  const addrStr=document.getElementById('newAddr').value;
+  const text=document.getElementById('newInstr').value;
+  const addr=parseAddr(addrStr);
+  if(addr===null){ toast('Adresă invalidă'); return; }
+  if(!text.trim()){ toast('Scrie o instrucțiune'); return; }
+  try{ parseInstruction(text); }catch(e){ toast(e.message); return; }
+  programRows = programRows.filter(r=>r.addr!==addr);
+  programRows.push({addr, text:text.trim().toUpperCase()});
+  document.getElementById('newAddr').value='';
+  document.getElementById('newInstr').value='';
+  renderProgList();
+}
+function delInstrRow(addr){
+  programRows = programRows.filter(r=>r.addr!==addr);
+  renderProgList();
+}
+
+function renderMemInitList(){
+  const el=document.getElementById('memInitList');
+  el.innerHTML = memInitRows.length===0 ? '<span style="color:var(--text-faint)">— niciuna —</span>' :
+    memInitRows.map(r=>`<div>mem[${hex(r.addr)}h] = ${r.val} ${!started?`<span class="del" style="cursor:pointer;color:var(--text-faint)" onclick="delMemInit(${r.addr})">✕</span>`:''}</div>`).join('');
+}
+function addMemInit(){
+  const addr=parseAddr(document.getElementById('memAddr').value);
+  const val=parseInt(document.getElementById('memVal').value,10);
+  if(addr===null || isNaN(val)){ toast('Completează adresă și valoare'); return; }
+  memInitRows = memInitRows.filter(r=>r.addr!==addr);
+  memInitRows.push({addr,val});
+  document.getElementById('memAddr').value=''; document.getElementById('memVal').value='';
+  renderMemInitList();
+}
+function delMemInit(addr){ memInitRows=memInitRows.filter(r=>r.addr!==addr); renderMemInitList(); }
+
+function renderRegInitList(){
+  const el=document.getElementById('regInitList');
+  el.innerHTML = regInitRows.length===0 ? '<span style="color:var(--text-faint)">— niciuna (toate pornesc de la 0) —</span>' :
+    regInitRows.map(r=>`<div>R${r.idx} = ${r.val} ${!started?`<span class="del" style="cursor:pointer;color:var(--text-faint)" onclick="delRegInit(${r.idx})">✕</span>`:''}</div>`).join('');
+}
+function addRegInit(){
+  const idx=parseInt(document.getElementById('initRegIdx').value,10);
+  const val=parseInt(document.getElementById('initRegVal').value,10);
+  if(isNaN(idx) || idx<0 || idx>15 || isNaN(val)){ toast('Registru R0-R15 și valoare numerică'); return; }
+  regInitRows = regInitRows.filter(r=>r.idx!==idx);
+  regInitRows.push({idx,val});
+  document.getElementById('initRegIdx').value=''; document.getElementById('initRegVal').value='';
+  renderRegInitList();
+}
+function delRegInit(idx){ regInitRows=regInitRows.filter(r=>r.idx!==idx); renderRegInitList(); }
+
+function loadExample(kind){
+  if(started){ toast('Apasă întâi Reset'); return; }
+  programRows=[]; memInitRows=[]; regInitRows=[];
+  if(kind==='alu'){
+    programRows=[
+      {addr:0x100, text:'ADD R9,R8,R7'},
+      {addr:0x104, text:'SUB R10,R9,R8'},
+      {addr:0x108, text:'AND R11,R10,R9'},
+    ];
+    regInitRows=[{idx:8,val:5},{idx:7,val:3}];
+    document.getElementById('startPc').value='100';
+  } else if(kind==='hazard'){
+    programRows=[
+      {addr:0x100, text:'LW R3,4(R2)'},
+      {addr:0x104, text:'ADD R4,R3,R3'},
+      {addr:0x108, text:'SW R4,8(R2)'},
+    ];
+    regInitRows=[{idx:2,val:0x200}];
+    memInitRows=[{addr:0x204,val:77}];
+    document.getElementById('startPc').value='100';
+  } else if(kind==='jmp'){
+    programRows=[
+      {addr:0x100, text:'JMP 108H'},
+      {addr:0x104, text:'ADD R1,R1,R1'},
+      {addr:0x108, text:'ADD R2,R2,R2'},
+    ];
+    regInitRows=[{idx:1,val:1},{idx:2,val:1}];
+    document.getElementById('startPc').value='100';
+  } else if(kind==='clear'){
+    document.getElementById('startPc').value='';
+  }
+  renderProgList(); renderMemInitList(); renderRegInitList();
+}
+
+function startSim(){
+  if(programRows.length===0){ toast('Adaugă cel puțin o instrucțiune'); return; }
+  const pcStr=document.getElementById('startPc').value;
+  const pc=parseAddr(pcStr);
+  if(pc===null){ toast('Setează un PC inițial valid'); return; }
+
+  cpu.reset();
+  try{
+    programRows.forEach(r=>cpu.loadProgram(r.addr, r.text));
+  }catch(e){ toast(e.message); return; }
+  regInitRows.forEach(r=>cpu.setReg(r.idx, r.val));
+  memInitRows.forEach(r=>cpu.setDataMem(r.addr, r.val));
+  cpu.start(pc);
+
+  started=true;
+  document.getElementById('btnStart').disabled=true;
+  document.getElementById('btnNext').disabled=false;
+  document.getElementById('btnAuto').disabled=false;
+  document.getElementById('lockHint').textContent='(blocat — apasă Reset pentru a edita)';
+  document.getElementById('logPanel').innerHTML='';
+  renderAll();
+}
+
+function resetSim(){
+  if(autoTimer){ clearInterval(autoTimer); autoTimer=null; document.getElementById('btnAuto').textContent='▶▶ Auto-run'; }
+  cpu.reset();
+  started=false;
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnNext').disabled=true;
+  document.getElementById('btnAuto').disabled=true;
+  document.getElementById('lockHint').textContent='';
+  document.getElementById('logPanel').innerHTML='<div class="empty-hint">Pornește simularea pentru a vedea jurnalul</div>';
+  document.getElementById('drainedMsg').textContent='';
+  renderAll();
+}
+
+function nextTact(){
+  if(!started) return;
+  if(cpu.isDrained()){ toast('Programul s-a terminat — toate instrucțiunile au ieșit din pipeline'); return; }
+  const events = cpu.tick();
+  appendLog(cpu.cycle, events, cpu.lastStall, cpu.lastFlush);
+  renderAll();
+  if(cpu.isDrained() && autoTimer){ clearInterval(autoTimer); autoTimer=null; document.getElementById('btnAuto').textContent='▶▶ Auto-run'; }
+}
+
+function toggleAuto(){
+  const btn=document.getElementById('btnAuto');
+  if(autoTimer){ clearInterval(autoTimer); autoTimer=null; btn.textContent='▶▶ Auto-run'; return; }
+  btn.textContent='⏸ Pauză';
+  autoTimer=setInterval(()=>{
+    if(!started || cpu.isDrained()){ clearInterval(autoTimer); autoTimer=null; btn.textContent='▶▶ Auto-run'; return; }
+    nextTact();
+  }, 900);
+}
+
+function appendLog(cycle, events, stall, flush){
+  const el=document.getElementById('logPanel');
+  if(el.querySelector('.empty-hint')) el.innerHTML='';
+  const div=document.createElement('div');
+  div.className='log-cycle' + (stall?' has-stall':'') + (flush?' has-flush':'');
+  div.innerHTML = `<div><span class="num">tact ${cycle}</span></div>` +
+    events.map(e=>`<div class="ev ${e.t==='stall'?'stall':e.t==='flush'?'flush':''}">${e.msg}</div>`).join('');
+  el.prepend(div);
+}
+
+function latchHtml(latch, color){
+  if(!latch) return `<div class="content empty">—</div>`;
+  return `<div class="content" style="color:${color}">${latch.mnemonic}</div>
+          <div class="encoding">${latch.encoding||''}</div>`;
+}
+
+function renderPipeline(){
+  const wrap=document.getElementById('pipelineDiagram');
+
+  wrap.innerHTML = `
+    <div class="stage-box" style="--stage-color:var(--c-if)">
+      <div class="name">IF</div><div class="full">Fetch</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="latch-box"><div class="label">IF / ID</div>${latchHtml(cpu.IF_ID,'var(--c-if)')}</div>
+    <div class="arrow">→</div>
+
+    <div class="stage-box" style="--stage-color:var(--c-id)">
+      ${cpu.lastStall?'<div class="badge stall">STALL</div>':''}
+      <div class="name">ID</div><div class="full">Decode</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="latch-box"><div class="label">ID / EX</div>${latchHtml(cpu.ID_EX,'var(--c-id)')}</div>
+    <div class="arrow">→</div>
+
+    <div class="stage-box" style="--stage-color:var(--c-ex)">
+      <div class="name">EX</div><div class="full">Execute</div>
+      ${cpu.lastForwards.length ? cpu.lastForwards.map(f=>`<div class="fwd-tag">⤺ ${f.from}</div>`).join('') : ''}
+    </div>
+    <div class="arrow">→</div>
+    <div class="latch-box"><div class="label">EX / MEM</div>${latchHtml(cpu.EX_MEM,'var(--c-ex)')}</div>
+    <div class="arrow">→</div>
+
+    <div class="stage-box" style="--stage-color:var(--c-mem)">
+      <div class="name">MEM</div><div class="full">Memory</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="latch-box"><div class="label">MEM / WB</div>${latchHtml(cpu.MEM_WB,'var(--c-mem)')}</div>
+    <div class="arrow">→</div>
+
+    <div class="stage-box" style="--stage-color:var(--c-wb)">
+      ${cpu.lastFlush?'<div class="badge flush">FLUSH</div>':''}
+      <div class="name">WB</div><div class="full">Write Back</div>
+    </div>
+  `;
+}
+
+function renderRegs(){
+  const grid=document.getElementById('regGrid');
+  grid.innerHTML = cpu.regs.map((v,i)=>`
+    <div class="reg-cell ${cpu.busy[i]?'busy':''}">
+      <div class="hz-dot"></div>
+      <div class="rname">R${i}</div>
+      <div class="rval">${v}</div>
+    </div>`).join('');
+}
+
+function renderMem(){
+  const body=document.getElementById('memTableBody');
+  const addrs = new Set([...Object.keys(cpu.dataMem).map(Number), ...memInitRows.map(r=>r.addr)]);
+  const sorted=[...addrs].sort((a,b)=>a-b);
+  if(sorted.length===0){ body.innerHTML='<tr><td colspan="2" style="color:var(--text-faint)">— goală —</td></tr>'; return; }
+  body.innerHTML = sorted.map(a=>{
+    const val = cpu.dataMem[a] ?? (memInitRows.find(r=>r.addr===a)?.val ?? 0);
+    const touched = cpu.touched.has(a);
+    return `<tr class="${touched?'touched':''}"><td>${hex(a)}h</td><td>${val}</td></tr>`;
+  }).join('');
+}
+
+function renderAll(){
+  document.getElementById('cycleNum').textContent = cpu.cycle;
+  document.getElementById('pcVal').textContent = cpu.pc!==null ? hex(cpu.pc)+'h' : '—';
+  const statusEl=document.getElementById('statusText');
+  if(!started){ statusEl.textContent='PREGĂTIT'; statusEl.className='status-running'; }
+  else if(cpu.isDrained()){ statusEl.textContent='TERMINAT'; statusEl.className='status-done'; }
+  else { statusEl.textContent='RULEAZĂ'; statusEl.className='status-running'; }
+  document.getElementById('drainedMsg').textContent = (started && cpu.isDrained()) ? 'Pipeline golit — toate instrucțiunile au terminat WB.' : '';
+
+  renderProgList();
+  renderPipeline();
+  renderRegs();
+  renderMem();
+}
+
+loadExample('alu');
+renderAll();
+</script>
+</body>
+</html>
